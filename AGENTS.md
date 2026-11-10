@@ -41,7 +41,10 @@ Three scripts, run in order, plus a shared config:
   the embedding model/provider cannot change without a full re-embed. Retrieval
   LLM calls use `gpt-6-luna` (high reasoning for rerank, low for
   query expansion) and must keep supporting
-  `json_schema` structured outputs (`chat.completions.parse`).
+  `json_schema` structured outputs (`chat.completions.parse`). Keep the OpenAI
+  Python SDK on v2 in `requirements.txt`: the code passes `httpx.Client`, while
+  SDK v3 requires a different HTTP client. Revisit this only with a tested
+  client migration.
 - `build.py` reads chat JSON from `~/.ch/tmp/`, strips auto-generated noise
   (code dumps, file pastes, command output), and stores cleaned text in the
   database. Incremental via a per-file `content_hash` (SHA-256 of the bytes):
@@ -439,6 +442,9 @@ unprompted.
 - Paths are centralized in `config.py` so scripts work from any directory. Do not
   hardcode absolute paths or reintroduce per-script path constants.
 - Match the existing style of the file you are editing (naming, spacing, idiom).
+- For dependency updates, check newer releases against Python 3.11+ and actual
+  API use; update `requirements.txt` and related setup docs. Install in a project
+  virtual environment, then run `python -m pip check` and the full test suite.
 - Licensed under the MIT License (see `LICENSE`); preserve the copyright notice on
   distribution.
 
