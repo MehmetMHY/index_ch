@@ -337,7 +337,7 @@
     <pre
       id="demo"
       aria-label="Example index_ch session"
-    ><code id="demo-content"><span class="dim">$</span> python3 -m retrieve
+    ><code id="demo-content"><span class="dim">$</span> PYTHONPATH=src python3 -m retrieve
 Loaded 5,432 indexed chats
 Type a query or /help
 <span class="acc">&gt;</span> where did I debug the auth redirect
@@ -376,6 +376,10 @@ Type a query or /help
         on your machine
       </li>
       <li>
+        <strong>index stats</strong> showing indexed chats and a rough rebuild
+        cost estimate
+      </li>
+      <li>
         <strong>chat browser</strong> to browse recent sessions and jump back in
         when needed
       </li>
@@ -390,7 +394,7 @@ Type a query or /help
       The <code>build.py</code> script reads raw Ch sessions from
       <code>~/.ch/tmp/</code>, strips auto-generated noise, and diffs SHA-256
       content hashes against the database. Unchanged files are skipped for free,
-      while deleted files are archived so cached data is never lost. The
+      while deleted files are archived so cached data remains available. The
       <code>process.py</code> script then summarizes pending chats, creates a
       short preview blurb, and vectorizes each summary into an embedding for
       semantic search. Everything lands in a local on-disk SQLite database under
@@ -539,14 +543,7 @@ Type a query or /help
           await print("$", "dim");
           await print(" ");
           await sleep(200);
-          await type("python3 ", null, 24);
-          await type("./", null, 24);
-          await sleep(150);
-          await print("src/");
-          await sleep(100);
-          await type("re", null, 24);
-          await sleep(150);
-          await print("trieve.py");
+          await type("PYTHONPATH=src python3 -m retrieve", null, 24);
           await sleep(200);
           await print("\n");
           await sleep(400);

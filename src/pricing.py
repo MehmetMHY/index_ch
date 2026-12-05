@@ -18,6 +18,7 @@ final failure. estimate_cost always returns either a float or None.
 """
 
 import json
+import math
 import os
 import time
 import urllib.error
@@ -142,6 +143,17 @@ def _ensure_loaded():
     if not _state["loaded"]:
         _state["cache"] = _load_cache_file()
         _state["loaded"] = True
+
+
+def get_cached_price(model):
+    """Return a usable cached price without refreshing or writing the catalog."""
+    try:
+        price = _extract(_load_cache_file(), model)
+        if price is not None and all(math.isfinite(p) and p >= 0 for p in price):
+            return price
+    except (AttributeError, TypeError, ValueError, UnicodeError, OverflowError):
+        pass
+    return None
 
 
 def warm():

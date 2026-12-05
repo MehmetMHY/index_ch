@@ -259,10 +259,10 @@ cache is predictable and not coupled to whether the run actually reaches
 `estimate_cost` - without it, a no-op `process.py` (nothing to process) would
 skip `print_summary` and never refresh the cache. In `main.py` `warm()` is
 dispatched to a daemon thread (alongside `warm_connections`) rather than called
-on the main thread, because pricing is only consumed when a cost estimate
-prints after a search, so a slow catalog fetch must never block boot; if the
-fetch has not finished by the first search, `estimate_cost` returns `None` and
-the caller prints `?`, the documented fallback.
+on the main thread, so a slow catalog fetch must never block boot. `/stats`
+uses `get_cached_price` to read the cached catalog without a refresh, even if
+it is stale, and prints `?` when a needed price is unavailable. Other callers
+of `estimate_cost` use `get_price`, which may refresh the catalog.
 
 `main.py` (at the repo root) is the unified entrypoint uniting search and browse
 in a single split-view experience. It preflights `~/.ch/` and `~/.ch/tmp/`
@@ -271,7 +271,7 @@ either is missing. On launch it prompts `update cache? > no / yes` (fzf,
 defaulting to `no` on a bare Enter to skip the long-running build+process). If
 `yes`, it runs `build.py` and `process.py` in sequence before entering the
 REPL. The banner displays `Type to search or ENTER to browse` and
-`/history, /help, or /exit`.
+`/history, /stats, /help, or /exit`.
 
 The REPL loop in `main.py`:
 
@@ -291,6 +291,24 @@ The REPL loop in `main.py`:
   never raise and never touch real readline state under the test suite.
 - `/history` (or `/hist`) opens an fzf picker of past search queries from the
   session to re-run.
+- `/stats` shows total/active/archived chats and disjoint processed, pending,
+  errors, and skipped-empty counts. Pending matches `process.pending_rows`
+  with the default error policy. The full-rebuild estimate uses a one-time,
+  15-chat length-stratified sample collected December 5, 2026, in
+  `config.REBUILD_SAMPLE`, including actual reasoning tokens. It scales sample
+  input against the indexed token estimates in each group, sample output
+  against group chat counts, and embedding input against stored summary
+  lengths (mean-imputing missing summaries). It prices
+  using `pricing.get_cached_price`, which never refreshes or writes; no extra
+  API calls or database writes occur. The sample, its collection date, and
+  assumptions are documented in the README. `REBUILD_BUDGET_BUFFER` is a
+  discretionary multiplier, not a confidence interval or guarantee. Missing
+  usable cached prices, no stored summaries, or a mismatch in sampled provider,
+  model, effort, chunk limit, or `process.py` SHA-256 yields `?`. An empty index
+  costs zero.
+  The sample is small (only one map-reduce chat), assumes standard rates, and
+  does not account for discounts, tiered pricing, or retries. Never add the
+  sampled reasoning tokens to output tokens again: they are already included.
 - `/help` (or `/h`) reprints the banner.
 - `/exit`, `/quit`, `:q`, `quit`, `exit` exit the program.
 
@@ -322,8 +340,8 @@ The unified fzf split-view explorer:
 
 `docs/` is the static project website (`index.html` and `assets/`), unrelated
 to the Python pipeline. It is served by `docs/run.py`, a zero-dependency
-`http.server`-based dev server that localizes a canonical `<link rel=canonical>`
-origin so the page renders correctly offline, binds to `127.0.0.1` on the
+`http.server`-based dev server that can localize a canonical
+`<link rel=canonical>` origin when present, binds to `127.0.0.1` on the
 first free port in `8000`-`8099`, opens the browser, and stops on `Ctrl+C` /
 `Ctrl+D` / SIGTERM / SIGHUP. Do not confuse it with the root `main.py` (the CLI
 entrypoint). The website text is intentionally high-level (no model names, no
@@ -382,7 +400,7 @@ pip install -r requirements.txt   # httpx, numpy, openai, pydantic, pytest, pyte
 export OPENAI_API_KEY="..."        # embeddings, process.py, and retrieve
 python3 src/build.py               # ingest new chats
 python3 src/process.py             # summarize + embed (calls OpenAI, costs money)
-python3 -m retrieve            # interactive search (from src/ or PYTHONPATH=src)
+PYTHONPATH=src python3 -m retrieve  # interactive search from the repo root
 ```
 
 `retrieve` uses the same OpenAI client for embeddings, rerank, and query

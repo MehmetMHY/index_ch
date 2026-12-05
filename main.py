@@ -13,6 +13,7 @@ side-by-side transcript preview and direct key actions (open in Ch,
 view in editor, copy filename, save to Downloads, multi-select merge).
 """
 
+import hashlib
 import os
 import re
 import shutil
@@ -187,8 +188,125 @@ def print_banner():
         f"{BLUE}Type to search {BOLD}or{RESET}{BLUE} {BOLD}ENTER{RESET}{BLUE} to browse{RESET}"
     )
     print(
-        f"{YELLOW}/history{RESET}, {YELLOW}/help{RESET}, {BOLD}{MAGENTA}or{RESET} {YELLOW}/exit{RESET}"
+        f"{YELLOW}/history{RESET}, {YELLOW}/stats{RESET}, {YELLOW}/help{RESET}, "
+        f"{BOLD}{MAGENTA}or{RESET} {YELLOW}/exit{RESET}"
     )
+
+
+def index_stats(conn):
+    """Count all indexed chats and the work process.py will pick up next."""
+    row = conn.execute("""
+        SELECT COUNT(*),
+               COUNT(CASE WHEN archived = 0 THEN 1 END),
+               COUNT(CASE WHEN archived = 1 THEN 1 END),
+               COUNT(CASE WHEN error IS NULL AND summary IS NOT NULL
+                          AND short_summary IS NOT NULL AND embedding IS NOT NULL
+                          THEN 1 END),
+               COUNT(CASE WHEN error IS NULL AND TRIM(cleaned) != '' AND
+                          (summary IS NULL OR short_summary IS NULL OR embedding IS NULL)
+                          THEN 1 END),
+               COUNT(CASE WHEN error IS NOT NULL THEN 1 END),
+               COUNT(CASE WHEN error IS NULL AND TRIM(cleaned) = '' AND
+                          (summary IS NULL OR short_summary IS NULL OR embedding IS NULL)
+                          THEN 1 END)
+        FROM chats
+    """).fetchone()
+    keys = ("total", "active", "archived", "processed", "pending", "errors", "empty")
+    return dict(zip(keys, row))
+
+
+def estimate_rebuild(conn):
+    """Estimate full rebuild cost from the measured sample and cached prices."""
+    import config
+    from build import estimate_tokens
+    from pricing import get_cached_price
+
+    sample = config.REBUILD_SAMPLE
+    groups = {name: [0, 0] for name in sample["groups"]}
+    embedding_tokens = summaries = total_chats = 0
+    for tokens, chars, summary in conn.execute(
+        "SELECT token_estimate, LENGTH(cleaned), summary "
+        "FROM chats WHERE TRIM(cleaned) != ''"
+    ):
+        total_chats += 1
+        if chars > config.MAX_INPUT_CHARS:
+            group = "map_reduce"
+        elif tokens < 1000:
+            group = "under_1k"
+        elif tokens < 10000:
+            group = "1k_to_10k"
+        elif tokens < 100000:
+            group = "10k_to_100k"
+        else:
+            group = "over_100k"
+        groups[group][0] += 1
+        groups[group][1] += tokens
+        if summary is not None:
+            summaries += 1
+            embedding_tokens += estimate_tokens(summary)
+    if total_chats == 0:
+        return 0.0
+    if not summaries:
+        return None
+    embedding_tokens *= total_chats / summaries  # estimate missing summaries
+
+    try:
+        with open(PROCESS_SCRIPT, "rb") as f:
+            script_hash = hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+    if (
+        config.SUMMARY_MODEL != sample["model"]
+        or config.MODEL_PROVIDER.get(config.SUMMARY_MODEL) != sample["provider"]
+        or config.SUMMARY_EFFORT != sample["effort"]
+        or config.MAX_INPUT_CHARS != sample["max_input_chars"]
+        or script_hash != sample["process_sha256"]
+    ):
+        return None
+
+    summary_price = get_cached_price(config.SUMMARY_MODEL)
+    embedding_price = get_cached_price(config.EMBEDDING_MODEL)
+    if summary_price is None or embedding_price is None:
+        return None
+    llm_input = llm_output = 0.0
+    for group, (count, tokens) in groups.items():
+        n, sample_tokens, sample_input, sample_output = sample["groups"][group]
+        llm_input += tokens * sample_input / sample_tokens
+        llm_output += count * sample_output / n
+    return (
+        llm_input * summary_price[0]
+        + llm_output * summary_price[1]
+        + embedding_tokens * embedding_price[0]
+    ) / 1_000_000
+
+
+def print_stats(conn):
+    """Show index counts and a rough, sample-based full rebuild budget."""
+    import config
+
+    stats = index_stats(conn)
+    print(f"{BOLD}{BLUE}Local index stats{RESET}")
+    for label, key in (
+        ("Total chats", "total"),
+        ("Active", "active"),
+        ("Archived", "archived"),
+        ("Fully processed", "processed"),
+        ("Pending", "pending"),
+        ("Errors", "errors"),
+        ("Skipped (empty text)", "empty"),
+    ):
+        print(f"  {label:<22}: {stats[key]:>8,}")
+    cost = estimate_rebuild(conn)
+    buffer_pct = (config.REBUILD_BUDGET_BUFFER - 1) * 100
+    print("\nRough full rebuild estimate:")
+    if cost is None:
+        estimate_text = buffer_text = "?"
+        print("  Sample or cached pricing unavailable for current configuration.")
+    else:
+        estimate_text = f"~${cost:,.2f}"
+        buffer_text = f"~${cost * config.REBUILD_BUDGET_BUFFER:,.2f}"
+    print(f"  {'Estimate':<22}: {estimate_text:>8}")
+    print(f"  {f'With {buffer_pct:g}% buffer':<22}: {buffer_text:>8}")
 
 
 def open_history_picker():
@@ -585,6 +703,10 @@ def main():
 
         if query.lower() in ("/help", "/h"):
             print_banner()
+            continue
+
+        if query.lower() == "/stats":
+            print_stats(conn)
             continue
 
         if query.lower() in ("/history", "/hist"):

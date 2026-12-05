@@ -56,6 +56,212 @@ class TestFormatTs:
         assert main_module.format_ts(-1) == "12/31/1969 23:59Z"
 
 
+class TestStats:
+    @pytest.fixture
+    def cached_prices(self, monkeypatch, tmp_path):
+        import json
+        import config
+
+        path = tmp_path / "pricing.json"
+        monkeypatch.setattr(config, "PRICING_CACHE_PATH", str(path))
+        path.write_text(
+            json.dumps(
+                {
+                    "providers": {
+                        "openai": {
+                            config.SUMMARY_MODEL: {"input": 0.1, "output": 0.5},
+                            config.EMBEDDING_MODEL: {"input": 0.02, "output": 0},
+                        }
+                    },
+                }
+            )
+        )
+        return path
+
+    def test_empty_index(self, main_module, db_conn):
+        assert main_module.index_stats(db_conn) == {
+            "total": 0,
+            "active": 0,
+            "archived": 0,
+            "processed": 0,
+            "pending": 0,
+            "errors": 0,
+            "empty": 0,
+        }
+        assert main_module.estimate_rebuild(db_conn) == 0.0
+
+    def test_empty_index_costs_zero_even_with_changed_model(
+        self, main_module, db_conn, monkeypatch
+    ):
+        import config
+
+        monkeypatch.setattr(config, "SUMMARY_MODEL", "different-model")
+        assert main_module.estimate_rebuild(db_conn) == 0.0
+
+    def test_counts_include_archived_and_exclude_errors_from_pending(
+        self, main_module, db_with_chats
+    ):
+        db_with_chats.execute("UPDATE chats SET summary = NULL WHERE id = 1")
+        db_with_chats.execute("UPDATE chats SET error = 'failed' WHERE id = 2")
+        db_with_chats.execute(
+            "INSERT INTO chats (file_path, raw, cleaned, token_estimate, created_at, updated_at) "
+            "VALUES ('empty', '{}', '   ', 0, 'now', 'now')"
+        )
+        assert main_module.index_stats(db_with_chats) == {
+            "total": 4,
+            "active": 3,
+            "archived": 1,
+            "processed": 1,
+            "pending": 1,
+            "errors": 1,
+            "empty": 1,
+        }
+        from process import pending_rows
+
+        assert main_module.index_stats(db_with_chats)["pending"] == len(
+            pending_rows(db_with_chats)
+        )
+
+    def test_uses_sampled_input_output_and_dynamic_prices(
+        self, main_module, db_with_chats, cached_prices
+    ):
+        from build import estimate_tokens
+        import config
+
+        rows = db_with_chats.execute(
+            "SELECT token_estimate, summary FROM chats"
+        ).fetchall()
+        n, sample_tokens, actual_input, actual_output = config.REBUILD_SAMPLE["groups"][
+            "under_1k"
+        ]
+        expected = (
+            sum(row[0] for row in rows) * actual_input / sample_tokens * 0.1
+            + len(rows) * actual_output / n * 0.5
+            + sum(estimate_tokens(row[1]) for row in rows) * 0.02
+        ) / 1e6
+        assert main_module.estimate_rebuild(db_with_chats) == pytest.approx(expected)
+
+    def test_all_length_groups_and_map_reduce_use_their_sample(
+        self, main_module, db_conn, cached_prices
+    ):
+        import config
+        from build import estimate_tokens
+
+        rows = [
+            (999, "a", "under_1k"),
+            (1000, "a", "1k_to_10k"),
+            (10000, "a", "10k_to_100k"),
+            (100000, "a", "over_100k"),
+            (200000, "a" * (config.MAX_INPUT_CHARS + 1), "map_reduce"),
+        ]
+        for i, (tokens, cleaned, group) in enumerate(rows):
+            db_conn.execute(
+                "INSERT INTO chats (file_path, raw, cleaned, token_estimate, "
+                "created_at, updated_at, summary, short_summary, embedding, archived) "
+                "VALUES (?, '{}', ?, ?, 'now', 'now', 'summary', 'short', '[1]', ?)",
+                (str(i), cleaned, tokens, i == 4),
+            )
+        expected = 0
+        for tokens, _, group in rows:
+            n, sample_tokens, actual_input, actual_output = config.REBUILD_SAMPLE[
+                "groups"
+            ][group]
+            expected += tokens * actual_input / sample_tokens * 0.1
+            expected += actual_output / n * 0.5
+            expected += estimate_tokens("summary") * 0.02
+        assert main_module.estimate_rebuild(db_conn) == pytest.approx(expected / 1e6)
+
+    def test_missing_summary_uses_other_stored_summaries(
+        self, main_module, db_with_chats, cached_prices
+    ):
+        db_with_chats.execute("UPDATE chats SET summary = NULL WHERE id = 1")
+        assert main_module.estimate_rebuild(db_with_chats) is not None
+        db_with_chats.execute("UPDATE chats SET summary = NULL")
+        assert main_module.estimate_rebuild(db_with_chats) is None
+
+    @pytest.mark.parametrize(
+        "setting", ["model", "provider", "effort", "chunk", "script"]
+    )
+    def test_different_configuration_does_not_reuse_sample(
+        self, main_module, db_with_chats, cached_prices, monkeypatch, tmp_path, setting
+    ):
+        import config
+
+        if setting == "model":
+            monkeypatch.setattr(config, "SUMMARY_MODEL", "different-model")
+        elif setting == "provider":
+            monkeypatch.setattr(
+                config, "MODEL_PROVIDER", {config.SUMMARY_MODEL: "other"}
+            )
+        elif setting == "effort":
+            monkeypatch.setattr(config, "SUMMARY_EFFORT", "low")
+        elif setting == "chunk":
+            monkeypatch.setattr(config, "MAX_INPUT_CHARS", 100)
+        else:
+            script = tmp_path / "different-process.py"
+            script.write_text("changed")
+            monkeypatch.setattr(main_module, "PROCESS_SCRIPT", str(script))
+        assert main_module.estimate_rebuild(db_with_chats) is None
+
+    @pytest.mark.parametrize("bad", ["missing", "malformed", "negative", "nan"])
+    def test_unusable_cached_prices_return_unknown_without_fetching(
+        self, main_module, db_with_chats, cached_prices, monkeypatch, bad
+    ):
+        import json
+        import config
+        import pricing
+
+        monkeypatch.setattr(
+            pricing, "_refresh", MagicMock(side_effect=AssertionError("network"))
+        )
+        if bad == "missing":
+            cached_prices.write_text("{}")
+        elif bad == "malformed":
+            cached_prices.write_text("not json")
+        else:
+            value = -1 if bad == "negative" else "nan"
+            cached_prices.write_text(
+                json.dumps(
+                    {
+                        "providers": {
+                            "openai": {
+                                config.SUMMARY_MODEL: {"input": value, "output": 0.5},
+                            }
+                        }
+                    }
+                )
+            )
+        assert main_module.estimate_rebuild(db_with_chats) is None
+
+    def test_display_applies_budget_buffer_and_is_read_only(
+        self, main_module, db_with_chats, cached_prices, capsys, monkeypatch
+    ):
+        import pricing
+
+        monkeypatch.setattr(
+            pricing, "_refresh", MagicMock(side_effect=AssertionError("network"))
+        )
+        before = list(db_with_chats.iterdump())
+        monkeypatch.setattr(main_module, "estimate_rebuild", lambda conn: 4.46)
+        main_module.print_stats(db_with_chats)
+        output = capsys.readouterr().out
+        assert "  Estimate              :   ~$4.46" in output
+        assert "  With 15% buffer       :   ~$5.13" in output
+        assert "sampled chats" not in output
+        assert "accuracy guarantee" not in output
+        assert "retries are not accounted for" not in output
+        assert list(db_with_chats.iterdump()) == before
+
+    def test_unknown_display_is_honest(
+        self, main_module, db_with_chats, capsys, monkeypatch
+    ):
+        monkeypatch.setattr(main_module, "estimate_rebuild", lambda conn: None)
+        main_module.print_stats(db_with_chats)
+        output = capsys.readouterr().out
+        assert "  Estimate              :        ?" in output
+        assert "  With 15% buffer       :        ?" in output
+
+
 class TestFilenameEpoch:
     """_filename_epoch: extract epoch from ch_session_<epoch>.json."""
 
@@ -406,6 +612,24 @@ class TestMainLoop:
                 main_module, monkeypatch, fake_conn, fake_session
             )
         assert result == 0
+
+    def test_stats_returns_to_prompt_without_searching(self, main_module, monkeypatch):
+        conn = MagicMock()
+        print_stats = MagicMock()
+        monkeypatch.setattr(main_module, "require_ch_dirs", lambda: None)
+        monkeypatch.setattr(main_module, "prompt_update_cache", lambda: False)
+        monkeypatch.setattr(main_module, "print_banner", lambda: None)
+        monkeypatch.setattr(main_module, "print_stats", print_stats)
+        monkeypatch.setattr(main_module, "_drain_stdin", lambda: None)
+        with patch("builtins.input", side_effect=[" /stats ", "/STATS", "/exit"]):
+            result, _ = self._run_main_with_mocks(
+                main_module, monkeypatch, conn, MagicMock()
+            )
+        assert result == 0
+        assert print_stats.call_count == 2
+        print_stats.assert_called_with(conn)
+        assert main_module.SEARCH_HISTORY == []
+        conn.close.assert_called_once()
 
     def _run_main_with_mocks(self, main_module, monkeypatch, fake_conn, fake_session):
         """Helper: run main() with mocked heavy imports.

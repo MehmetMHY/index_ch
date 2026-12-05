@@ -55,7 +55,7 @@ Build and process the database, then search:
 ```bash
 python3 src/build.py
 python3 src/process.py
-python3 -m retrieve
+PYTHONPATH=src python3 -m retrieve
 ```
 
 Run `retrieve` from the `src/` directory, or set `PYTHONPATH=src`. The convenience entrypoint (`python3 main.py`) handles this automatically.
@@ -74,8 +74,13 @@ At the `>` prompt:
 - Type a **query** to search your chats by meaning with hybrid search and LLM reranking.
 - Press **Up** / **Down** at an empty prompt to recall and edit previously submitted queries (persistent across sessions, stored in `~/.ch/index/query_history`).
 - Type `/history` or `/hist` to fuzzy-pick and re-run a past query from your session.
+- Type `/stats` to see index counts and a rough full-rebuild cost estimate, including a separate 15% budget buffer.
 - Type `/help` or `/h` to display the banner and commands.
-- Type `quit`, `exit`, `:q`, or `/q` to exit.
+- Type `/exit`, `/quit`, `quit`, `exit`, or `:q` to exit.
+
+The `/stats` counts include archived chats and reflect the last cache update, not a live scan of Ch's files. The cost estimate covers rebuilding every non-empty indexed chat, including archived chats; it is not historical spending or the cost of the next incremental update. It uses a one-time sample of 15 chats collected on December 5, 2026, including reasoning usage and one long map-reduce chat, plus cached model prices. It assumes standard rates and does not account for cached-input discounts, context-tier pricing, or retries. The separate 15% buffer is a budget allowance, not an accuracy guarantee.
+
+`/stats` makes no API calls, does not process chats, and does not refresh the pricing cache. It may use stale cached prices if a refresh is unavailable. The estimate shows `?` if prices or stored summaries are unavailable, or if the model, provider, reasoning effort, chunk limit, or any part of `process.py` changes from the sampled configuration. An empty index shows zero.
 
 Both search and browse open a unified split-view explorer with a live side-by-side transcript preview and direct keyboard actions:
 
@@ -99,7 +104,7 @@ python3 src/process.py
 Or run the traditional interactive search prompt directly:
 
 ```bash
-python3 -m retrieve
+PYTHONPATH=src python3 -m retrieve
 ```
 
 At the `retrieve` prompt:
@@ -145,7 +150,7 @@ python3 docs/run.py
 
 ## Tests
 
-A local unit test suite lives in `tests/` and runs with `python3 -m pytest`. The tests make no API calls: all OpenAI interactions are mocked, DB tests use in-memory SQLite, and filesystem tests use temp dirs. The suite covers pure functions (truncation, RRF fusion, epoch parsing, noise filtering), defensive validation (hallucinated ID dropping in rerank, graceful fallbacks in query expansion), DB operations (migrations, FTS5, embeddings cache), and command handlers (`/len` range validation, `/time` token parsing, `/purge` confirmation gate, `/dump` merge ordering).
+A local unit test suite lives in `tests/` and runs with `python3 -m pytest`. The tests make no API calls: all OpenAI interactions are mocked, DB tests use in-memory SQLite, and filesystem tests use temp dirs. The suite covers pure functions (truncation, RRF fusion, epoch parsing, noise filtering), defensive validation (hallucinated ID dropping in rerank, graceful fallbacks in query expansion), DB operations (migrations, FTS5, embeddings cache), and command handlers (`/stats` counts and rebuild estimate, `/len` range validation, `/time` token parsing, `/purge` confirmation gate, `/dump` merge ordering).
 
 ## License
 

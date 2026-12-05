@@ -57,6 +57,24 @@ MODEL_PROVIDER = {
 # of age. Prices change rarely, so a few days is plenty.
 PRICING_TTL = 6 * 86_400  # 6 days, in seconds
 
+# One-time 15-chat sample (2026-12-05); token totals include reasoning.
+# Each row: sampled chats, estimated chat tokens, actual input, actual output.
+REBUILD_SAMPLE = {
+    "provider": "openai",
+    "model": "gpt-6-luna",
+    "effort": "high",
+    "max_input_chars": 900_000,
+    "process_sha256": "7252273278060dec64a04f015c25b6b5adea4186dac8690e1efb40d7ee6c19f2",
+    "groups": {
+        "under_1k": (5, 1539, 2328, 1065),
+        "1k_to_10k": (4, 19855, 20934, 1295),
+        "10k_to_100k": (3, 122582, 139651, 1061),
+        "over_100k": (2, 275507, 302935, 766),
+        "map_reduce": (1, 352800, 307676, 3821),
+    },
+}
+REBUILD_BUDGET_BUFFER = 1.15  # discretionary budget buffer, not an error bound
+
 
 # processing
 MAX_INPUT_CHARS = 900_000
