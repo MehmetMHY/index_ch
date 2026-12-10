@@ -216,6 +216,13 @@ flat siblings are still `import config` / `from build import ...`.
 (`pick_time_range() -> (start, end) | None`) that `retrieve` imports for the
 `/time custom` absolute range. It has no project dependencies of its own.
 
+`input_prompt.py` provides the shared `read_input` helper for both REPLs.
+On interactive terminals it loads `readline` and brackets ANSI color codes
+with its zero-width markers so wrapped input and cursor editing stay aligned.
+Keep the original, unmarked prompt for `erase_wrapped_input`; the markers must
+not leak into normal output or non-interactive input. Regression tests include
+real GNU Readline editing in a narrow pseudo-terminal, with no API calls.
+
 `preview.py` is the lightweight fzf preview helper for `/ls`. It imports only
 `build` (for `format_messages` and `is_auto_entry`) and `config` (for `DB_PATH`
 and `PREVIEW_LIMIT`), never `retrieve` or numpy/openai/httpx/pydantic. This is
@@ -327,6 +334,11 @@ The unified fzf split-view explorer:
 
 - Left pane displays ranked or recency-sorted chats as
   `00001  MM/DD/YYYY HH:MMZ  ch_session_<epoch>.json`.
+  Typing fuzzy-filters these visible fields, not the preview transcript or
+  summaries, and preserves the existing result order. `--with-nth=2` hides the
+  tab-delimited chat ID. Do not also set `--nth=2`: matching runs after that
+  display transformation, so field 2 would be empty. The same applies to `/ls`,
+  whose visible field contains the timestamp and short summary instead.
 - Right pane displays pre-rendered previews via `explorer_preview.py` with the
   action legend at the top, followed by title, metadata, summary, and
   conversation transcript. Previews are precomputed in parallel

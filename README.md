@@ -70,6 +70,8 @@ The launcher checks the project directory for a usable virtual environment, in o
 
 On launch, it asks whether to update the cache (`update cache? > no / yes`). Pressing Enter (defaulting to `no`) jumps straight into the search and browse prompt. `Esc`, `Ctrl-C`, or `Ctrl-D` cancels and exits.
 
+Long queries wrap across terminal lines and remain editable. Prompt colors do not count toward the line editor's cursor position.
+
 At the `>` prompt:
 
 - Press **ENTER** with an empty prompt to browse all chats newest to oldest.
@@ -86,6 +88,7 @@ The `/stats` counts include archived chats and reflect the last cache update, no
 
 Both search and browse open a unified split-view explorer with a live side-by-side transcript preview and direct keyboard actions:
 
+- **Type**: fuzzy-filter the current list by its displayed rank, date, or filename. This does not search the preview text or run a new semantic query. Return to the `>` prompt to search chat contents again.
 - **Enter**: open the chat in [Ch](https://github.com/MehmetMHY/ch) (`ch -f <file>`), or merge selected chats chronologically and open them in Ch if multiple are selected.
 - **Ctrl-V**: open the full transcript in `$EDITOR` (falls back to `vim`).
 - **Ctrl-Y**: copy the selected filename(s) to the clipboard.

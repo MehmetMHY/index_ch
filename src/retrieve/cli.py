@@ -4,6 +4,7 @@ import threading
 
 from build import get_connection, backfill_message_epochs, backfill_archived
 from config import TOP_K, NUM_EXPANSIONS
+from input_prompt import read_input
 from pricing import warm
 
 from .spinner import Spinner, stop_startup_spinner, erase_wrapped_input
@@ -113,7 +114,7 @@ def main(argv=None):
                     if session.time_filter
                     else color.blue("> ")
                 )
-                raw = input(prompt)
+                raw = read_input(prompt)
                 query = raw.strip()
                 erase_wrapped_input(prompt, raw)
         except EOFError:

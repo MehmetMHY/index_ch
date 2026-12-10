@@ -8,6 +8,8 @@ No fzf or child scripts are spawned: every subprocess call is mocked.
 import importlib
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import time
 from unittest.mock import patch, MagicMock
@@ -549,6 +551,56 @@ class TestRequireChDirs:
 
 class TestOpenExplorer:
     """open_explorer: parses fzf --expect output and dispatches actions."""
+
+    @pytest.mark.skipif(shutil.which("fzf") is None, reason="requires fzf")
+    @pytest.mark.parametrize("is_search", [False, True])
+    @pytest.mark.parametrize(
+        "query, expected_ids",
+        [("chsess", [98765, 87654]), ("11/14/2023", [98765]), ("98765", [])],
+    )
+    def test_real_fzf_filters_visible_fields(
+        self, main_module, monkeypatch, is_search, query, expected_ids
+    ):
+        import explorer_preview
+
+        monkeypatch.setattr(
+            explorer_preview,
+            "render_explorer_preview_with_conn",
+            lambda *args: "preview",
+        )
+        meta = {
+            98765: {
+                "file_path": "/tmp/ch_session_1700000000.json",
+                "last_message_epoch": 1700000000,
+            },
+            87654: {
+                "file_path": "/tmp/ch_session_1701000000.json",
+                "last_message_epoch": 1701000000,
+            },
+        }
+        with patch.object(
+            main_module.subprocess, "run", return_value=_fzf_pick("", 130)
+        ) as launch:
+            main_module.open_explorer(
+                list(meta), MagicMock(), meta, is_search=is_search
+            )
+        cmd = launch.call_args.args[0]
+        rows = launch.call_args.kwargs["input"]
+        env = os.environ.copy()
+        env.pop("FZF_DEFAULT_OPTS", None)
+        env.pop("FZF_DEFAULT_OPTS_FILE", None)
+        result = subprocess.run(
+            [*cmd, f"--filter={query}"],
+            input=rows,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=5,
+        )
+        assert result.returncode == (0 if expected_ids else 1), result.stderr
+        assert [
+            int(line.split("\t")[0]) for line in result.stdout.splitlines()
+        ] == expected_ids
 
     def test_enter_key_dispatches_action_open_in_ch(self, main_module, monkeypatch):
         # fzf with --expect outputs an empty string on line 1 when Enter is pressed

@@ -1,6 +1,9 @@
 """Tests for retrieve/cmds/ls.py: list_chats_by_recency, handle_purge."""
 
+import os
+import shutil
 import sqlite3
+import subprocess
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -12,6 +15,39 @@ from retrieve.cmds.ls import (
     PURGE_YES_TMPL,
     LS_ACTIONS,
 )
+
+
+@pytest.mark.skipif(shutil.which("fzf") is None, reason="requires fzf")
+@pytest.mark.parametrize("query, expected_ids", [("sqlmig", [98765]), ("98765", [])])
+def test_real_ls_fzf_matches_summary_not_hidden_id(
+    tmp_path, monkeypatch, query, expected_ids
+):
+    import retrieve.cmds.ls as ls
+
+    monkeypatch.setattr(ls, "TMP_DIR", str(tmp_path))
+    rows = [
+        (98765, {"file_path": "/tmp/chat.json", "short_summary": "SQLite migrations"}),
+        (87654, {"file_path": "/tmp/other.json", "short_summary": "Cooking pasta"}),
+    ]
+    with patch.object(ls, "Pool"), patch.object(ls.threading, "Thread"), patch.object(
+        ls.subprocess, "run", return_value=MagicMock(returncode=130, stdout="")
+    ) as launch:
+        ls.pick_latest_with_fzf(rows)
+    env = os.environ.copy()
+    env.pop("FZF_DEFAULT_OPTS", None)
+    env.pop("FZF_DEFAULT_OPTS_FILE", None)
+    result = subprocess.run(
+        [*launch.call_args.args[0], f"--filter={query}"],
+        input=launch.call_args.kwargs["input"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=5,
+    )
+    assert result.returncode == (0 if expected_ids else 1), result.stderr
+    assert [
+        int(line.split("\t")[0]) for line in result.stdout.splitlines()
+    ] == expected_ids
 
 
 class TestListChatsByRecency:

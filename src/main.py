@@ -26,6 +26,8 @@ import time
 from datetime import datetime, timezone
 from multiprocessing import Pool
 
+from input_prompt import read_input
+
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 
 CH_DIR = os.path.join(os.path.expanduser("~"), ".ch")
@@ -460,7 +462,6 @@ def open_explorer(cids, conn, meta, is_search=False):
         "--no-separator",
         "--delimiter=\t",
         "--with-nth=2",
-        "--nth=2",
         "--no-sort",
         "--multi",
         "--info=inline-right",
@@ -677,7 +678,7 @@ def main():
     _prompt = f"{BOLD}{BLUE}> {RESET}"
     while True:
         try:
-            raw = input(_prompt)
+            raw = read_input(_prompt)
         except (KeyboardInterrupt, EOFError):
             break
         query = raw.strip()

@@ -187,7 +187,6 @@ def pick_latest_with_fzf(rows):
                 "--no-separator",
                 "--delimiter=\t",
                 "--with-nth=2",
-                "--nth=2",
                 "--no-sort",
                 "--bind=alt-j:preview-down,alt-k:preview-up,alt-d:preview-page-down,alt-u:preview-page-up",
                 "--preview",
