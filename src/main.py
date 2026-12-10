@@ -26,9 +26,7 @@ import time
 from datetime import datetime, timezone
 from multiprocessing import Pool
 
-ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-SRC_DIR = os.path.join(ROOT_DIR, "src")
-sys.path.insert(0, SRC_DIR)
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 
 CH_DIR = os.path.join(os.path.expanduser("~"), ".ch")
 CHATS_SOURCE_DIR = os.path.join(CH_DIR, "tmp")
@@ -37,9 +35,7 @@ BUILD_SCRIPT = os.path.join(SRC_DIR, "build.py")
 PROCESS_SCRIPT = os.path.join(SRC_DIR, "process.py")
 EXPLORER_PREVIEW_SCRIPT = os.path.join(SRC_DIR, "explorer_preview.py")
 
-PY_CALL = os.path.join(ROOT_DIR, "env/bin/python3")
-if not os.path.isfile(PY_CALL):
-    PY_CALL = "python3"
+PY_CALL = sys.executable
 
 # ANSI colors (matching retrieve.color for consistency)
 RESET = "\033[0m"
@@ -149,7 +145,7 @@ def _drain_stdin():
 
 def prompt_update_cache():
     """Ask whether to update the cache before entering the REPL.
-    fzf picker with no (default) / yes. Returns True for yes."""
+    Returns True for yes, False for no, or None if cancelled."""
     if shutil.which("fzf") is None:
         return False
     proc = subprocess.run(
@@ -167,7 +163,9 @@ def prompt_update_cache():
         capture_output=True,
         text=True,
     )
-    return proc.returncode == 0 and proc.stdout.strip() == "yes"
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip() == "yes"
 
 
 def run_cache_update():
@@ -177,7 +175,7 @@ def run_cache_update():
         (PROCESS_SCRIPT, "Processing pending chats..."),
     ]:
         print(f"{DIM}{label}{RESET}", flush=True)
-        status = os.system(f"{PY_CALL} {script}")
+        status = subprocess.run([PY_CALL, script]).returncode
         if status != 0:
             print(f"error: {os.path.basename(script)} failed with status {status}")
             sys.exit(1)
@@ -617,7 +615,10 @@ def main():
     """Entry point: update cache prompt, then unified search/browse REPL."""
     require_ch_dirs()
 
-    if prompt_update_cache():
+    update_cache = prompt_update_cache()
+    if update_cache is None:
+        return 0
+    if update_cache:
         run_cache_update()
 
     # Start spinner before heavy imports (numpy, openai, httpx, pydantic)

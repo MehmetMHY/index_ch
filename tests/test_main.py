@@ -1,4 +1,4 @@
-"""Tests for main.py: unified REPL entry point.
+"""Tests for src/main.py: unified REPL entry point.
 
 Tests the lightweight functions (prompt_update_cache, format_ts,
 open_history_picker, require_ch_dirs) and the main loop's exit paths.
@@ -7,6 +7,7 @@ No fzf or child scripts are spawned: every subprocess call is mocked.
 
 import importlib
 import os
+from pathlib import Path
 import sys
 import time
 from unittest.mock import patch, MagicMock
@@ -16,10 +17,7 @@ import pytest
 
 @pytest.fixture
 def main_module(monkeypatch):
-    """Import main.py fresh (it lives at the repo root, not under src/, so it
-    is not on pytest's pythonpath). Does NOT stub require_ch_dirs so tests
-    can verify it; tests that call main() stub it themselves."""
-    sys.path.insert(0, "")
+    """Import main.py fresh without stubbing the Ch directory preflight."""
     if "main" in sys.modules:
         del sys.modules["main"]
     import main
@@ -372,7 +370,7 @@ class TestPromptHistory:
 
 
 class TestPromptUpdateCache:
-    """prompt_update_cache: fzf yes/no picker. Returns True for yes."""
+    """prompt_update_cache: fzf yes/no picker with cancellation."""
 
     def test_yes_returns_true(self, main_module):
         proc = _fzf_pick("yes\n")
@@ -388,12 +386,28 @@ class TestPromptUpdateCache:
         ):
             assert main_module.prompt_update_cache() is False
 
-    def test_cancel_returns_false(self, main_module):
-        proc = _fzf_pick("", returncode=130)
+    @pytest.mark.parametrize("returncode", [1, 130, -2])
+    def test_cancel_returns_none(self, main_module, returncode):
+        proc = _fzf_pick("", returncode=returncode)
         with patch("shutil.which", lambda b: "/usr/local/bin/fzf"), patch(
             "subprocess.run", return_value=proc
         ):
-            assert main_module.prompt_update_cache() is False
+            assert main_module.prompt_update_cache() is None
+
+    def test_cancel_exits_before_startup(self, main_module, monkeypatch):
+        from retrieve import spinner
+
+        monkeypatch.setattr(main_module, "require_ch_dirs", lambda: None)
+        monkeypatch.setattr(main_module.shutil, "which", lambda name: "/usr/bin/fzf")
+        monkeypatch.setattr(
+            main_module.subprocess, "run", lambda *args, **kwargs: _fzf_pick("", 130)
+        )
+
+        def unexpected_start(*args, **kwargs):
+            pytest.fail("startup continued after cancellation")
+
+        monkeypatch.setattr(spinner, "start_startup_spinner", unexpected_start)
+        assert main_module.main() == 0
 
     def test_missing_fzf_returns_false(self, main_module):
         with patch("shutil.which", lambda b: None):
@@ -411,30 +425,62 @@ class TestPromptUpdateCache:
 
 
 class TestRunCacheUpdate:
-    """run_cache_update: shells out to build.py + process.py."""
+    """run_cache_update: runs build.py + process.py with the current Python."""
+
+    def test_uses_current_interpreter(self, main_module):
+        assert main_module.PY_CALL == sys.executable
+
+    def test_script_paths_are_anchored_to_src(self, main_module):
+        src = Path(__file__).resolve().parents[1] / "src"
+        assert Path(main_module.__file__).resolve() == src / "main.py"
+        assert Path(main_module.BUILD_SCRIPT) == src / "build.py"
+        assert Path(main_module.PROCESS_SCRIPT) == src / "process.py"
+        assert Path(main_module.EXPLORER_PREVIEW_SCRIPT) == src / "explorer_preview.py"
 
     def test_runs_both_scripts(self, main_module, monkeypatch):
         calls = []
         monkeypatch.setattr(main_module, "PY_CALL", "/fake/python3")
         monkeypatch.setattr(
-            main_module.os, "system", lambda cmd: calls.append(cmd) or 0
+            main_module.subprocess,
+            "run",
+            lambda cmd: calls.append(cmd) or _fzf_pick(""),
         )
         main_module.run_cache_update()
-        assert len(calls) == 2
-        assert "build.py" in calls[0]
-        assert "process.py" in calls[1]
+        assert calls == [
+            ["/fake/python3", main_module.BUILD_SCRIPT],
+            ["/fake/python3", main_module.PROCESS_SCRIPT],
+        ]
+
+    def test_runs_real_subprocesses_from_paths_with_spaces(
+        self, main_module, monkeypatch, tmp_path
+    ):
+        scripts = tmp_path / "path with spaces"
+        scripts.mkdir()
+        for name in ("build", "process"):
+            (scripts / f"{name}.py").write_text(
+                "from pathlib import Path\n"
+                "import sys\n"
+                "Path(__file__).with_suffix('.txt').write_text(sys.executable)\n"
+            )
+        monkeypatch.setattr(main_module, "PY_CALL", sys.executable)
+        monkeypatch.setattr(main_module, "BUILD_SCRIPT", str(scripts / "build.py"))
+        monkeypatch.setattr(main_module, "PROCESS_SCRIPT", str(scripts / "process.py"))
+        main_module.run_cache_update()
+        assert (scripts / "build.txt").read_text() == sys.executable
+        assert (scripts / "process.txt").read_text() == sys.executable
 
     def test_exits_on_failure(self, main_module, monkeypatch):
         calls = {"n": 0}
 
-        def fake_system(cmd):
+        def fake_run(cmd):
             calls["n"] += 1
-            return 1 if calls["n"] == 1 else 0
+            return _fzf_pick("", returncode=1 if calls["n"] == 1 else 0)
 
         monkeypatch.setattr(main_module, "PY_CALL", "/fake/python3")
-        monkeypatch.setattr(main_module.os, "system", fake_system)
+        monkeypatch.setattr(main_module.subprocess, "run", fake_run)
         with pytest.raises(SystemExit):
             main_module.run_cache_update()
+        assert calls["n"] == 1
 
 
 class TestOpenHistoryPicker:
@@ -587,6 +633,25 @@ class TestOpenExplorer:
 
 class TestMainLoop:
     """main() must terminate cleanly on /exit and EOFError."""
+
+    def test_real_modules_boot_and_exit(
+        self, main_module, monkeypatch, db_with_chats, tmp_path
+    ):
+        import build
+        import pricing
+        from retrieve import cache, search, spinner
+
+        monkeypatch.setattr(main_module, "prompt_update_cache", lambda: False)
+        monkeypatch.setattr(build, "get_connection", lambda: db_with_chats)
+        monkeypatch.setattr(
+            cache, "EMBEDDINGS_CACHE_PATH", str(tmp_path / "vectors.npz")
+        )
+        monkeypatch.setattr(pricing, "warm", lambda: None)
+        monkeypatch.setattr(search, "warm_connections", lambda: None)
+        monkeypatch.setattr(spinner, "start_startup_spinner", lambda *args: None)
+        monkeypatch.setattr(spinner, "stop_startup_spinner", lambda: None)
+        monkeypatch.setattr("builtins.input", lambda prompt: "/exit")
+        assert main_module.main() == 0
 
     def test_exit_command_terminates(self, main_module, monkeypatch):
         inputs = iter(["/exit"])

@@ -28,7 +28,7 @@ os.makedirs(TMP_DIR, exist_ok=True)
 DB_PATH = os.path.join(CACHE_DIR, "chats.db")
 EMBEDDINGS_CACHE_PATH = os.path.join(CACHE_DIR, "embeddings_cache.npz")
 PRICING_CACHE_PATH = os.path.join(CACHE_DIR, "pricing_cache.json")
-# persistent readline history for the main.py REPL prompt (up/down arrow recall)
+# persistent readline history for the src/main.py REPL prompt (up/down arrow recall)
 QUERY_HISTORY_PATH = os.path.join(CACHE_DIR, "query_history")
 QUERY_HISTORY_MAX = 1000
 

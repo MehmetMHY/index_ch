@@ -12,9 +12,10 @@ search with LLM reranking.
 
 ## Architecture
 
-All Python modules live in `src/` (`build.py`, `process.py`, `config.py`,
-`pricing.py`, `input_time.py`, `preview.py`, `explorer_preview.py`, and the `retrieve/` package); only `main.py` sits
-at the repo root, as the entrypoint. The flat modules (`build.py`, `process.py`,
+The application modules live in `src/` (`main.py`, `build.py`, `process.py`,
+`config.py`, `pricing.py`, `input_time.py`, `preview.py`, `explorer_preview.py`,
+and the `retrieve/` package); the lightweight `run.py` launcher sits at the
+repo root. The flat modules (`build.py`, `process.py`,
 etc.) import each other by bare name (`from config import ...`,
 `from build import ...`), which works because they are run as scripts (Python
 puts the script's own dir on `sys.path`), not as an installed package. Do not
@@ -229,7 +230,7 @@ src/preview.py <id>`) used as the fzf fallback when a cached preview file does
 not exist yet.
 
 `explorer_preview.py` is the lightweight fzf preview helper for the unified
-explorer in `main.py`. Like `preview.py`, it imports only stdlib and `config`
+explorer in `src/main.py`. Like `preview.py`, it imports only stdlib and `config`
 (for `DB_PATH`), never `retrieve` or heavy dependencies. It formats the chat
 with the top action legend, metadata lines (title, date, model, turn count,
 filename, status), summary, and turn-by-turn user/assistant conversation
@@ -257,23 +258,33 @@ provider would need a `MODEL_PROVIDER` entry. `warm()` forces an eager refresh
 at startup of `process.py` and `retrieve` (before any work is done) so the
 cache is predictable and not coupled to whether the run actually reaches
 `estimate_cost` - without it, a no-op `process.py` (nothing to process) would
-skip `print_summary` and never refresh the cache. In `main.py` `warm()` is
+skip `print_summary` and never refresh the cache. In `src/main.py` `warm()` is
 dispatched to a daemon thread (alongside `warm_connections`) rather than called
 on the main thread, so a slow catalog fetch must never block boot. `/stats`
 uses `get_cached_price` to read the cached catalog without a refresh, even if
 it is stale, and prints `?` when a needed price is unavailable. Other callers
 of `estimate_cost` use `get_price`, which may refresh the catalog.
 
-`main.py` (at the repo root) is the unified entrypoint uniting search and browse
-in a single split-view experience. It preflights `~/.ch/` and `~/.ch/tmp/`
+The root `run.py` launches `src/main.py`. It searches its own project directory
+for a usable virtual environment in the order `env`, `venv`, `.env`, `.venv`,
+requiring `pyvenv.cfg` and an executable Python. If none exists, it uses
+`sys.executable`. It prints the chosen Python path in blue, then replaces itself
+with `src/main.py` using `os.execv`, forwarding arguments. It does not install
+dependencies. `src/main.py` uses its own `sys.executable` for build, process,
+and preview subprocesses, so they run in the same environment. It can also be
+run directly with `python3 src/main.py`.
+
+`src/main.py` is the unified entrypoint uniting search and browse in a single
+split-view experience. It preflights `~/.ch/` and `~/.ch/tmp/`
 (matching `config.py`'s guard), exiting non-zero with the Ch install URL if
 either is missing. On launch it prompts `update cache? > no / yes` (fzf,
-defaulting to `no` on a bare Enter to skip the long-running build+process). If
-`yes`, it runs `build.py` and `process.py` in sequence before entering the
-REPL. The banner displays `Type to search or ENTER to browse` and
+defaulting to `no` on a bare Enter to skip the long-running build+process).
+`Esc`, `Ctrl-C`, or `Ctrl-D` cancels and exits before startup. If `yes`, it
+runs `build.py` and `process.py` in sequence before entering the REPL. The
+banner displays `Type to search or ENTER to browse` and
 `/history, /stats, /help, or /exit`.
 
-The REPL loop in `main.py`:
+The REPL loop in `src/main.py`:
 
 - Empty Enter browses all chats newest to oldest (`browse> ` prompt) in the
   unified fzf split-view explorer.
@@ -343,8 +354,8 @@ to the Python pipeline. It is served by `docs/run.py`, a zero-dependency
 `http.server`-based dev server that can localize a canonical
 `<link rel=canonical>` origin when present, binds to `127.0.0.1` on the
 first free port in `8000`-`8099`, opens the browser, and stops on `Ctrl+C` /
-`Ctrl+D` / SIGTERM / SIGHUP. Do not confuse it with the root `main.py` (the CLI
-entrypoint). The website text is intentionally high-level (no model names, no
+`Ctrl+D` / SIGTERM / SIGHUP. Do not confuse it with the root `run.py` (the CLI
+launcher). The website text is intentionally high-level (no model names, no
 schema details, no command flags); the root `README.md` and this file remain
 the source of truth for the CLI. `index.html` includes an animated demo
 terminal that types out a sample `retrieve` session when scrolled into
@@ -367,7 +378,7 @@ image. `diagrams.html` itself was removed once the PNGs replaced it.
   cache, the `pricing_cache.json` catalog snapshot, SQLite journal/WAL
   sidecars, `~/.ch/index/tmp/` scratch files for `retrieve`'s `/view`,
   `~/.ch/index/tmp/ls_preview_*.txt` files for `/ls`'s precomputed fzf
-  previews, and `~/.ch/index/query_history` for `main.py`'s persistent
+  previews, and `~/.ch/index/query_history` for `src/main.py`'s persistent
   readline prompt history). It is created automatically by `config.py` only
   after `~/.ch/` and `~/.ch/tmp/` already exist.
 - The database is derived data. `build.py` rebuilds the cleaned text; re-running
@@ -408,7 +419,7 @@ expansion. If `OPENAI_API_KEY` is unset, API calls fail and the LLM retrieval
 steps degrade where possible (hybrid order / original query only), but semantic
 search still requires embeddings, so treat the key as required.
 
-Or use the fzf-driven entrypoint, `python3 main.py` (see the `main.py` section
+Or use the fzf-driven entrypoint, `python3 run.py` (see the `src/main.py` section
 above).
 
 Useful env vars for `process.py`:
@@ -500,7 +511,7 @@ unprompted.
 - Resumed chats stay current via the `content_hash` diff in `build.py`: when a
   session gains messages after ingest, its file hash changes, so the next
   `build.py` re-ingests it (`update_entries`) and clears summary/embedding so
-  `process.py` re-embeds it. So `main.py` self-heals drift, but only on the next
+  `process.py` re-embeds it. So `src/main.py` self-heals drift, but only on the next
   build (the DB is a snapshot as of the last run, not live). `backfill_content_hashes`
   blessed the existing rows with their current on-disk hash (one-time, no
   re-processing), so chats that had already drifted before this feature are not
