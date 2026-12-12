@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Launch src/main.py with a project virtual environment when available."""
 
-import os
 import sys
+import os
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 ENV_DIRS = ("env", "venv", ".env", ".venv")
@@ -11,7 +10,6 @@ RESET = "\033[0m"
 
 
 def find_python(root):
-    """Prefer a usable project virtual environment over the current Python."""
     for name in ENV_DIRS:
         env = os.path.join(root, name)
         if os.name == "nt":
