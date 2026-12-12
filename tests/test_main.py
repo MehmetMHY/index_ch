@@ -8,6 +8,7 @@ No fzf or child scripts are spawned: every subprocess call is mocked.
 import importlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -245,8 +246,11 @@ class TestStats:
         monkeypatch.setattr(main_module, "estimate_rebuild", lambda conn: 4.46)
         main_module.print_stats(db_with_chats)
         output = capsys.readouterr().out
-        assert "  Estimate              :   ~$4.46" in output
-        assert "  With 15% buffer       :   ~$5.13" in output
+        plain_output = re.sub(r"\x1b\[[0-9;]*m", "", output)
+        assert f"{main_module.YELLOW}Total chats" in output
+        assert f"{main_module.RED}  ~$5.13{main_module.RESET}" in output
+        assert f"{'Estimate Rebuild':<18}: {'~$5.13':>8}" in plain_output
+        assert f"{'Skipped':<18}: {0:>8,}" in plain_output
         assert "sampled chats" not in output
         assert "accuracy guarantee" not in output
         assert "retries are not accounted for" not in output
@@ -257,9 +261,8 @@ class TestStats:
     ):
         monkeypatch.setattr(main_module, "estimate_rebuild", lambda conn: None)
         main_module.print_stats(db_with_chats)
-        output = capsys.readouterr().out
-        assert "  Estimate              :        ?" in output
-        assert "  With 15% buffer       :        ?" in output
+        output = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+        assert f"{'Estimate Rebuild':<18}: ?" in output
 
 
 class TestFilenameEpoch:

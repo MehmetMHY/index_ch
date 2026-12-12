@@ -78,11 +78,13 @@ At the `>` prompt:
 - Type a **query** to search your chats by meaning with hybrid search and LLM reranking.
 - Press **Up** / **Down** at an empty prompt to recall and edit previously submitted queries (persistent across sessions, stored in `~/.ch/index/query_history`).
 - Type `/history` or `/hist` to fuzzy-pick and re-run a past query from your session.
-- Type `/stats` to see index counts and a rough full-rebuild cost estimate, including a separate 15% budget buffer.
+- Type `/stats` to see index counts and a rough full-rebuild estimate with a 15% budget buffer.
 - Type `/help` or `/h` to display the banner and commands.
 - Type `/exit`, `/quit`, `quit`, `exit`, or `:q` to exit.
 
-The `/stats` counts include archived chats and reflect the last cache update, not a live scan of Ch's files. The cost estimate covers rebuilding every non-empty indexed chat, including archived chats; it is not historical spending or the cost of the next incremental update. It uses a one-time sample of 15 chats collected on December 5, 2026, including reasoning usage and one long map-reduce chat, plus cached model prices. It assumes standard rates and does not account for cached-input discounts, context-tier pricing, or retries. The separate 15% buffer is a budget allowance, not an accuracy guarantee.
+The `/stats` counts include archived chats and reflect the last cache update, not a live scan of Ch's files. The cost estimate covers rebuilding every non-empty indexed chat, including archived chats; it is not historical spending or the cost of the next incremental update. It uses a one-time sample of 15 chats collected on December 5, 2026, including reasoning usage and one long map-reduce chat, plus cached model prices. It assumes standard rates and does not account for cached-input discounts, context-tier pricing, or retries. The `Estimate Rebuild` row shows only the estimate with the 15% buffer applied. This is a budget allowance, not an accuracy guarantee.
+
+Stats are printed without section headings or indentation. Labels are yellow, chat counts are uncolored, and the buffered rebuild estimate is red. If the estimate cannot be calculated, the row displays `?`.
 
 `/stats` makes no API calls, does not process chats, and does not refresh the pricing cache. It may use stale cached prices if a refresh is unavailable. The estimate shows `?` if prices or stored summaries are unavailable, or if the model, provider, reasoning effort, chunk limit, or any part of `process.py` changes from the sampled configuration. An empty index shows zero.
 

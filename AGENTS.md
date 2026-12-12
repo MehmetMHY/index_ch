@@ -323,7 +323,9 @@ The REPL loop in `src/main.py`:
   discretionary multiplier, not a confidence interval or guarantee. Missing
   usable cached prices, no stored summaries, or a mismatch in sampled provider,
   model, effort, chunk limit, or `process.py` SHA-256 yields `?`. An empty index
-  costs zero.
+  costs zero. `/stats` prints the counts without section headings or indentation,
+  with yellow labels and plain count values. It shows one `Estimate Rebuild` row
+  containing only the buffered estimate, in red; unavailable estimates show `?`.
   The sample is small (only one map-reduce chat), assumes standard rates, and
   does not account for discounts, tiered pricing, or retries. Never add the
   sampled reasoning tokens to output tokens again: they are already included.

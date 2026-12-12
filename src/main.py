@@ -285,7 +285,6 @@ def print_stats(conn):
     import config
 
     stats = index_stats(conn)
-    print(f"{BOLD}{BLUE}Local index stats{RESET}")
     for label, key in (
         ("Total chats", "total"),
         ("Active", "active"),
@@ -293,20 +292,21 @@ def print_stats(conn):
         ("Fully processed", "processed"),
         ("Pending", "pending"),
         ("Errors", "errors"),
-        ("Skipped (empty text)", "empty"),
+        ("Skipped", "empty"),
     ):
-        print(f"  {label:<22}: {stats[key]:>8,}")
+        print(f"{YELLOW}{label:<18}{RESET}: {stats[key]:>8,}")
     cost = estimate_rebuild(conn)
-    buffer_pct = (config.REBUILD_BUDGET_BUFFER - 1) * 100
-    print("\nRough full rebuild estimate:")
     if cost is None:
-        estimate_text = buffer_text = "?"
-        print("  Sample or cached pricing unavailable for current configuration.")
+        estimate_text = "?"
+        value_color = reset = ""
     else:
-        estimate_text = f"~${cost:,.2f}"
-        buffer_text = f"~${cost * config.REBUILD_BUDGET_BUFFER:,.2f}"
-    print(f"  {'Estimate':<22}: {estimate_text:>8}")
-    print(f"  {f'With {buffer_pct:g}% buffer':<22}: {buffer_text:>8}")
+        estimate_text = f"~${cost * config.REBUILD_BUDGET_BUFFER:,.2f}"
+        value_color = RED
+        reset = RESET
+    print(
+        f"{YELLOW}{'Estimate Rebuild':<18}{RESET}: "
+        f"{value_color}{estimate_text:>8}{reset}"
+    )
 
 
 def open_history_picker():
