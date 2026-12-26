@@ -262,7 +262,7 @@ class TestStats:
         monkeypatch.setattr(main_module, "estimate_rebuild", lambda conn: None)
         main_module.print_stats(db_with_chats)
         output = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
-        assert f"{'Estimate Rebuild':<18}: ?" in output
+        assert f"{'Estimate Rebuild':<18}: {'?':>8}" in output
 
 
 class TestFilenameEpoch:

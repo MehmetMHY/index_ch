@@ -257,17 +257,14 @@ def print_summary(done, errors, runtime, tok):
     cost_str = "?" if cost is None else f"${cost:.4f}"
     total = sum(tok.values())
 
-    print("=" * 48)
     print(f"Processed {done} chats ({errors} errors) in {fmt_duration(runtime)}")
-    print("-" * 48)
-    print(f"  summary input tokens : {tok['summary_in']:>12,}")
-    print(f"  summary output tokens: {tok['summary_out']:>12,}")
-    print(f"  short input tokens   : {tok['short_in']:>12,}")
-    print(f"  short output tokens  : {tok['short_out']:>12,}")
-    print(f"  embedding tokens     : {tok['embed_in']:>12,}")
-    print(f"  total tokens         : {total:>12,}")
-    print(f"  estimated cost       : {cost_str:>12}")
-    print("=" * 48)
+    print(f"Summary input tokens: {tok['summary_in']:,}")
+    print(f"Summary output tokens: {tok['summary_out']:,}")
+    print(f"Short input tokens: {tok['short_in']:,}")
+    print(f"Short output tokens: {tok['short_out']:,}")
+    print(f"Embedding tokens: {tok['embed_in']:,}")
+    print(f"Total tokens: {total:,}")
+    print(f"Estimated cost: {cost_str}")
 
 
 if __name__ == "__main__":

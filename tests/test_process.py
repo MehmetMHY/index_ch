@@ -36,6 +36,36 @@ class TestFmtDuration:
         assert fmt_duration(7384) == "2h03m04s"
 
 
+class TestPrintSummary:
+    @pytest.mark.parametrize(
+        "costs, expected_cost",
+        [
+            ([0.001, 0.0006, 0.0001], "$0.0017"),
+            ([0.001, None, 0.0001], "?"),
+        ],
+    )
+    def test_compact_output(self, capsys, costs, expected_cost):
+        tok = {
+            "summary_in": 6853,
+            "summary_out": 858,
+            "short_in": 992,
+            "short_out": 1014,
+            "embed_in": 500,
+        }
+        with patch("process.estimate_cost", side_effect=costs):
+            process.print_summary(6, 0, 12, tok)
+        assert capsys.readouterr().out == (
+            "Processed 6 chats (0 errors) in 12s\n"
+            "Summary input tokens: 6,853\n"
+            "Summary output tokens: 858\n"
+            "Short input tokens: 992\n"
+            "Short output tokens: 1,014\n"
+            "Embedding tokens: 500\n"
+            "Total tokens: 10,217\n"
+            f"Estimated cost: {expected_cost}\n"
+        )
+
+
 class TestMigrate:
     def test_adds_all_columns(self, db_conn):
         # fixture already has columns, so test on fresh conn without them

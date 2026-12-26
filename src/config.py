@@ -64,7 +64,7 @@ REBUILD_SAMPLE = {
     "model": "gpt-6-luna",
     "effort": "high",
     "max_input_chars": 900_000,
-    "process_sha256": "7252273278060dec64a04f015c25b6b5adea4186dac8690e1efb40d7ee6c19f2",
+    "process_sha256": "22b0ca0c1f8ae8c47f329630aba6bb2fa6b1ed97690f494455ce31a8b6d2fca6",
     "groups": {
         "under_1k": (5, 1539, 2328, 1065),
         "1k_to_10k": (4, 19855, 20934, 1295),
